@@ -94,25 +94,36 @@ async function startServer() {
   });
 
   app.post('/api/analyze-food', async (req, res) => {
-    const { imageBase64, sampleId, fileName } = req.body as {
+    const { imageBase64, mimeType, sampleId, presetId, fileName } = req.body as {
       imageBase64?: string;
+      mimeType?: string;
       sampleId?: string;
+      presetId?: string;
       fileName?: string;
     };
 
+    const resolvedSampleId = sampleId || presetId;
     const apiKey = process.env.GEMINI_API_KEY?.trim();
 
     if (!apiKey) {
       // Explicit fallback demo mode requested when no API key is configured
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      res.json(buildFallbackAnalysis(sampleId, fileName));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      res.json(buildFallbackAnalysis(resolvedSampleId, fileName));
       return;
     }
 
-    const parsedImage = typeof imageBase64 === 'string' ? parseDataUrl(imageBase64) : null;
+    let parsedImage: { mimeType: string; base64: string } | null = null;
+    if (typeof imageBase64 === 'string' && imageBase64.trim() !== '') {
+      parsedImage =
+        parseDataUrl(imageBase64) ||
+        (mimeType && mimeType.startsWith('image/')
+          ? { mimeType, base64: imageBase64.trim() }
+          : null);
+    }
+
     if (!parsedImage) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      res.json(buildFallbackAnalysis(sampleId, fileName));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      res.json(buildFallbackAnalysis(resolvedSampleId, fileName));
       return;
     }
 

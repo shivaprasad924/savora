@@ -176,7 +176,7 @@ export function SnapAndListModal() {
         body: JSON.stringify({
           imageBase64: base64ToSend || undefined,
           mimeType: mimeToSend,
-          presetId: activePreset?.id || 'tray-puffs',
+          sampleId: activePreset?.id || 'tray-puffs',
         }),
       });
 
