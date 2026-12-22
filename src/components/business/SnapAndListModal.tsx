@@ -351,9 +351,12 @@ export function SnapAndListModal() {
                 </div>
 
                 <input
+                  id="snap-photo-file"
+                  name="photoFile"
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
+                  aria-label="Upload surplus food tray photo"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -435,10 +438,12 @@ export function SnapAndListModal() {
           <div className="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] p-4 space-y-3.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-item-title" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Item Title
                 </label>
                 <input
+                  id="snap-item-title"
+                  name="itemName"
                   type="text"
                   value={itemName}
                   onChange={(e) => setItemName(e.target.value)}
@@ -447,10 +452,12 @@ export function SnapAndListModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-food-tag" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Category Tag
                 </label>
                 <select
+                  id="snap-food-tag"
+                  name="foodTag"
                   value={foodTag}
                   onChange={(e) => setFoodTag(e.target.value as FoodListing['foodTag'])}
                   className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-sm text-[#141715] focus:border-[#1B4332] focus:outline-none"
@@ -467,8 +474,10 @@ export function SnapAndListModal() {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">Quantity</label>
+                <label htmlFor="snap-qty" className="mb-1 block text-xs font-semibold text-[#374151]">Quantity</label>
                 <input
+                  id="snap-qty"
+                  name="qty"
                   type="number"
                   min={1}
                   max={200}
@@ -478,10 +487,12 @@ export function SnapAndListModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-original-price" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Original Price (₹)
                 </label>
                 <input
+                  id="snap-original-price"
+                  name="originalPrice"
                   type="number"
                   min={10}
                   value={originalPrice}
@@ -490,10 +501,12 @@ export function SnapAndListModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-discount-pct" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Discount (%)
                 </label>
                 <input
+                  id="snap-discount-pct"
+                  name="discountPct"
                   type="number"
                   min={10}
                   max={85}
@@ -505,10 +518,12 @@ export function SnapAndListModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-consume-hours" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Safe For (hrs)
                 </label>
                 <input
+                  id="snap-consume-hours"
+                  name="consumeByHours"
                   type="number"
                   min={1}
                   max={24}
@@ -523,10 +538,12 @@ export function SnapAndListModal() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-storage-condition" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Storage Condition
                 </label>
                 <input
+                  id="snap-storage-condition"
+                  name="storageCondition"
                   type="text"
                   value={storageCondition}
                   onChange={(e) => setStorageCondition(e.target.value)}
@@ -534,10 +551,12 @@ export function SnapAndListModal() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                <label htmlFor="snap-pickup-window" className="mb-1 block text-xs font-semibold text-[#374151]">
                   Pickup Window
                 </label>
                 <input
+                  id="snap-pickup-window"
+                  name="pickupWindow"
                   type="text"
                   value={pickupWindow}
                   onChange={(e) => setPickupWindow(e.target.value)}
@@ -596,8 +615,10 @@ export function SnapAndListModal() {
               </label>
               {autoDropEnabled && (
                 <div className="pl-6 flex items-center gap-2 text-xs">
-                  <span className="text-[#6B7280]">Final drop:</span>
+                  <label htmlFor="snap-auto-drop-range" className="text-[#6B7280]">Final drop:</label>
                   <input
+                    id="snap-auto-drop-range"
+                    name="autoDropFinalPct"
                     type="range"
                     min={Math.min(75, discountPct + 5)}
                     max={80}

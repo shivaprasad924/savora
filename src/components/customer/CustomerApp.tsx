@@ -3,6 +3,7 @@ import {
   Bookmark,
   Clock,
   Compass,
+  ExternalLink,
   HeartHandshake,
   Hourglass,
   Leaf,
@@ -25,6 +26,7 @@ import {
   ListingCategory,
 } from '../../types';
 import {
+  buildGoogleMapsSearchUrl,
   computeCustomerStats,
   computeGroupSplit,
   filterListings,
@@ -33,13 +35,6 @@ import {
 import { FoodImage } from '../FoodImage';
 import { ListingMapView } from './ListingMapView';
 import { ListingDetailModal } from './ListingDetailModal';
-
-const LOCATIONS = [
-  'Secunderabad, Telangana',
-  'Marredpally, Hyderabad',
-  'Sainikpuri, Secunderabad',
-  'Begumpet, Hyderabad',
-];
 
 const FILTER_ORDER: ListingCategory[] = [
   'all',
@@ -54,10 +49,12 @@ const FILTER_ORDER: ListingCategory[] = [
 
 export function CustomerApp() {
   const {
+    session,
     language,
     setLanguage,
     activeLocation,
-    setActiveLocation,
+    openLocationModal,
+    openAuthModal,
     listings,
     orders,
     savedIds,
@@ -122,13 +119,15 @@ export function CustomerApp() {
           className="text-left flex flex-col flex-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1B4332]"
         >
           <div className="relative aspect-[4/3] bg-[#EFECE5] w-full overflow-hidden">
-            <FoodImage
-              src={item.imageUrl}
-              alt={item.title}
-              className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] ${
-                isSoldOut ? 'grayscale opacity-70' : ''
-              }`}
-            />
+            {item.id !== 'lst-combo-1' && (
+              <FoodImage
+                src={item.imageUrl}
+                alt={item.title}
+                className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] ${
+                  isSoldOut ? 'grayscale opacity-70' : ''
+                }`}
+              />
+            )}
             {item.qtyLeft > 0 ? (
               <span
                 className={`absolute top-2.5 left-2.5 px-2 py-0.5 text-[11px] font-semibold rounded tabular-nums ${
@@ -217,10 +216,17 @@ export function CustomerApp() {
         </button>
 
         {/* Quiet footer strip */}
-        <div className="px-4 py-2 border-t border-[#E5E7EB] bg-[#FAF9F6]/60 flex items-center justify-between text-xs">
-          <span className="text-[#57534E] truncate">
-            {t.consumeBy}: <strong className="font-medium text-[#1C1917]">{item.safety.consumeBy}</strong>
-          </span>
+        <div className="px-4 py-2 border-t border-[#E5E7EB] bg-[#FAF9F6]/60 flex items-center justify-between gap-2 text-xs">
+          <a
+            href={buildGoogleMapsSearchUrl(shop?.address || `${item.shopName}, Secunderabad, Telangana`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 font-medium text-[#1B4332] hover:underline truncate"
+          >
+            <ExternalLink className="w-3 h-3 shrink-0" />
+            <span className="truncate">Open in Google Maps</span>
+          </a>
           <button
             type="button"
             onClick={() => toggleSaved(item.id)}
@@ -243,23 +249,18 @@ export function CustomerApp() {
       <div className="flex flex-col gap-4 pb-5 border-b border-[#E5E7EB]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-[#1C1917]">
-              <MapPin className="w-4 h-4 text-[#D96B27] shrink-0" />
-              <label htmlFor="customer-location-select" className="sr-only">
-                Select pickup neighborhood
-              </label>
-              <select
-                id="customer-location-select"
-                value={activeLocation}
-                onChange={(e) => setActiveLocation(e.target.value)}
-                className="bg-transparent font-semibold text-[#1C1917] focus:outline-none cursor-pointer pr-1"
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-[#1C1917]">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <MapPin className="w-4 h-4 text-[#D96B27] shrink-0" />
+                <span className="truncate max-w-[260px] sm:max-w-[360px]">{activeLocation}</span>
+              </span>
+              <button
+                type="button"
+                onClick={openLocationModal}
+                className="text-xs font-semibold text-[#1B4332] hover:underline cursor-pointer whitespace-nowrap"
               >
-                {LOCATIONS.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
+                Edit Location
+              </button>
             </div>
             <p className="text-xs sm:text-sm text-[#57534E] mt-0.5">{t.tagline}</p>
           </div>
@@ -326,6 +327,8 @@ export function CustomerApp() {
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="marketplace-search"
+                name="search"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -652,8 +655,16 @@ export function CustomerApp() {
         listing={selectedListing}
         shop={selectedListing ? getShopById(selectedListing.shopId) : undefined}
         freshnessScore={selectedListing ? getFreshnessForShop(selectedListing.shopId) : 9.0}
+        customerLocation={activeLocation}
+        isCustomerSignedIn={session?.role === 'customer'}
         t={t}
         onClose={() => setSelectedListing(null)}
+        onEditLocation={openLocationModal}
+        onRequireSignIn={() => {
+          setSelectedListing(null);
+          showToast('Sign in once to place your order');
+          openAuthModal('customer');
+        }}
         onConfirmOrder={createOrder}
         onGoToOrders={() => setTab('orders')}
         onShareGroupRescue={(msg) => showToast(msg)}

@@ -3,31 +3,41 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  ExternalLink,
   Eye,
   FileText,
   IndianRupee,
   LayoutDashboard,
+  MapPin,
+  Receipt,
   ShieldAlert,
   ShieldCheck,
   Store,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
 import { useSavora } from '../../context/SavoraContext';
-import { ShopRecord } from '../../types';
+import { FoodListing, ShopRecord } from '../../types';
+import { buildGoogleMapsSearchUrl, computeOrdersLedgerSummary } from '../../utils/savoraLogic';
 import { FoodImage } from '../FoodImage';
 
-type AdminTab = 'overview' | 'verification' | 'revenue' | 'reports' | 'impact';
+type AdminTab = 'overview' | 'listings' | 'ledger' | 'verification' | 'revenue' | 'reports' | 'impact';
+
+const REMOVAL_REASONS = ['Expired', 'Safety Issue', 'Duplicate', 'Pricing Error', 'Other'];
 
 export function AdminPanel() {
   const {
     session,
     shops,
+    listings,
     orders,
     reports,
     commissionRules,
     updateCommissionRules,
     updateShopVerification,
+    removeListing,
+    removeShop,
     markShopPayoutsSettled,
     resolveReport,
     openAuthModal,
@@ -35,9 +45,13 @@ export function AdminPanel() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [previewShop, setPreviewShop] = useState<ShopRecord | null>(null);
+  const [pendingRemoveListing, setPendingRemoveListing] = useState<FoodListing | null>(null);
+  const [removalReason, setRemovalReason] = useState<string>(REMOVAL_REASONS[0]);
 
   const [pctInput, setPctInput] = useState(String(commissionRules.commissionPct));
   const [minFeeInput, setMinFeeInput] = useState(String(commissionRules.minFlatFeeInr));
+
+  const ledger = useMemo(() => computeOrdersLedgerSummary(orders), [orders]);
 
   const metrics = useMemo(() => {
     const totalGmv = shops.reduce((sum, s) => sum + s.gmvInr, 0);
@@ -114,6 +128,16 @@ export function AdminPanel() {
       <div className="mb-6 flex gap-2 overflow-x-auto no-scrollbar border-b border-[#E5E7EB] pb-2">
         {[
           { id: 'overview' as const, label: 'Overview', icon: LayoutDashboard },
+          {
+            id: 'ledger' as const,
+            label: `Orders & Payments (${ledger.totalOrders})`,
+            icon: Receipt,
+          },
+          {
+            id: 'listings' as const,
+            label: `Manage Market Listings (${listings.length})`,
+            icon: Trash2,
+          },
           {
             id: 'verification' as const,
             label: `Shop Verification (${metrics.pendingVerifications})`,
@@ -207,21 +231,384 @@ export function AdminPanel() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setActiveTab('ledger')}
+                  className="rounded-lg bg-[#D96B27] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BE581A]"
+                >
+                  Orders &amp; Payments ({ledger.totalOrders})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('listings')}
+                  className="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#141715]"
+                >
+                  Manage Listings ({listings.length})
+                </button>
+                <button
+                  type="button"
                   onClick={() => setActiveTab('revenue')}
                   className="rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#141715]"
                 >
-                  Manage Commissions &amp; Payouts
+                  Commissions &amp; Payouts
                 </button>
               </div>
             </div>
             <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
-              <h2 className="text-sm font-bold text-[#141715]">Pending Owner Settlements</h2>
-              <p className="tabular-nums mt-2 text-3xl font-bold text-[#D96B27]">
-                ₹{metrics.pendingOwnerPayouts.toLocaleString('en-IN')}
+              <h2 className="text-sm font-bold text-[#141715]">Total Payments Received</h2>
+              <p className="tabular-nums mt-2 text-3xl font-bold text-[#1B4332]">
+                ₹{ledger.totalPaymentsReceivedInr.toLocaleString('en-IN')}
               </p>
               <p className="mt-1 text-xs text-[#6B7280]">
-                Across approved restaurants &amp; bakeries awaiting weekly bank/UPI transfer.
+                {ledger.paidOrdersCount} paid orders · ₹{ledger.payableShopPayoutInr.toLocaleString('en-IN')} payable to shops
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOTAL ORDERS & PAYMENTS LEDGER */}
+      {activeTab === 'ledger' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                Total Orders
+              </p>
+              <p className="tabular-nums mt-1.5 text-2xl font-bold text-[#141715]">
+                {ledger.totalOrders}
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                {ledger.paidOrdersCount} paid
+                {ledger.refundedOrdersCount > 0 ? ` · ${ledger.refundedOrdersCount} refunded` : ''}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                Total Payments Received
+              </p>
+              <p className="tabular-nums mt-1.5 text-2xl font-bold text-[#1B4332]">
+                ₹{ledger.totalPaymentsReceivedInr.toLocaleString('en-IN')}
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                Includes ₹{ledger.totalNgoDonationsInr.toLocaleString('en-IN')} NGO donations
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                Total Commission Earned
+              </p>
+              <p className="tabular-nums mt-1.5 text-2xl font-bold text-[#141715]">
+                ₹{ledger.totalCommissionEarnedInr.toLocaleString('en-IN')}
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                Rule: {commissionRules.commissionPct}% / min ₹{commissionRules.minFlatFeeInr}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                Paid / Payable to Shops
+              </p>
+              <p className="tabular-nums mt-1.5 text-2xl font-bold text-[#D96B27]">
+                ₹{ledger.totalShopPayoutInr.toLocaleString('en-IN')}
+              </p>
+              <p className="mt-1 text-xs text-[#6B7280]">
+                ₹{ledger.settledShopPayoutInr.toLocaleString('en-IN')} settled · ₹{ledger.payableShopPayoutInr.toLocaleString('en-IN')} pending
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <div className="border-b border-[#E5E7EB] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#141715]">Total Orders &amp; Payments Ledger</h2>
+              <span className="text-xs text-[#6B7280]">
+                Live synced from customer checkout · Click map pin for customer location
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] text-left text-xs">
+                <thead className="border-b border-[#E5E7EB] bg-[#FAF9F6] text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                  <tr>
+                    <th className="px-4 py-3">Order ID &amp; Time</th>
+                    <th className="px-4 py-3">Customer &amp; Location</th>
+                    <th className="px-4 py-3">Shop &amp; Item</th>
+                    <th className="px-4 py-3">Payment</th>
+                    <th className="px-4 py-3 text-right">Total Paid</th>
+                    <th className="px-4 py-3 text-right">Commission</th>
+                    <th className="px-4 py-3 text-right">Shop Payout</th>
+                    <th className="px-4 py-3">Order Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {orders.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-[#6B7280]">
+                        No orders placed yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    orders.map((order) => {
+                      const paymentStatus =
+                        order.paymentStatus || (order.status === 'Cancelled' ? 'Refunded' : 'Paid');
+                      const paymentMethod = order.paymentMethod || 'UPI';
+                      const customerLoc = order.customerLocation || 'Secunderabad, Telangana';
+                      const customerMapUrl = buildGoogleMapsSearchUrl(customerLoc);
+                      const shop = shops.find((s) => s.id === order.shopId);
+                      const shopMapUrl = buildGoogleMapsSearchUrl(
+                        shop?.address || `${order.shopName}, Secunderabad, Telangana`
+                      );
+
+                      return (
+                        <tr key={order.id} className="hover:bg-[#FAF9F6]">
+                          <td className="px-4 py-3.5 align-top">
+                            <div className="font-mono font-bold text-[#141715]">{order.id}</div>
+                            <div className="text-[11px] text-[#6B7280] mt-0.5">{order.createdAt}</div>
+                          </td>
+                          <td className="px-4 py-3.5 align-top">
+                            <div className="font-semibold text-[#141715]">{order.customerName}</div>
+                            <a
+                              href={customerMapUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Open ${customerLoc} in Google Maps`}
+                              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[#1B4332] hover:underline"
+                            >
+                              <MapPin className="h-3 w-3 text-[#D96B27] shrink-0" />
+                              <span className="truncate max-w-[180px]">{customerLoc}</span>
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                          </td>
+                          <td className="px-4 py-3.5 align-top">
+                            <a
+                              href={shopMapUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[#1B4332] hover:underline inline-flex items-center gap-1"
+                            >
+                              {order.shopName}
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                            <div className="text-[11px] text-[#4B5563] mt-0.5">
+                              {order.itemTitle} × {order.qty}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 align-top">
+                            <div className="font-semibold text-[#141715]">{paymentMethod}</div>
+                            <span
+                              className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                paymentStatus === 'Paid'
+                                  ? 'bg-[#EBF2EE] text-[#1B4332]'
+                                  : 'bg-[#FEE2E2] text-[#991B1B]'
+                              }`}
+                            >
+                              {paymentStatus}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 align-top text-right tabular-nums">
+                            <div className="font-bold text-[#141715]">₹{order.totalInr}</div>
+                            {order.ngoDonationInr > 0 && (
+                              <div className="text-[10px] text-[#D96B27]">
+                                +₹{order.ngoDonationInr} NGO
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 align-top text-right tabular-nums font-semibold text-[#1B4332]">
+                            ₹{order.commissionFeeInr}
+                          </td>
+                          <td className="px-4 py-3.5 align-top text-right tabular-nums">
+                            <div className="font-semibold text-[#141715]">
+                              ₹{order.netOwnerPayoutInr}
+                            </div>
+                            <div className="text-[10px] text-[#6B7280]">
+                              {order.payoutSettled ? 'Settled' : 'Payable'}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 align-top">
+                            <span
+                              className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                order.status === 'Collected'
+                                  ? 'bg-[#EBF2EE] text-[#1B4332]'
+                                  : order.status === 'Cancelled'
+                                    ? 'bg-[#FEE2E2] text-[#991B1B]'
+                                    : order.status === 'Ready'
+                                      ? 'bg-[#FEF3C7] text-[#92400E]'
+                                      : 'bg-[#F3F4F6] text-[#374151]'
+                              }`}
+                            >
+                              {order.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MANAGE MARKET LISTINGS & SHOPS */}
+      {activeTab === 'listings' && (
+        <div className="space-y-6">
+          {/* Live Food Listings */}
+          <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <div className="border-b border-[#E5E7EB] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#141715]">
+                  Live Market Listings ({listings.length})
+                </h2>
+                <p className="text-xs text-[#6B7280]">
+                  Removing a listing immediately clears it from the Customer feed and updates the shop dashboard.
+                </p>
+              </div>
+            </div>
+
+            {listings.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#6B7280]">
+                No live surplus food listings on the marketplace right now.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E5E7EB]">
+                {listings.map((item) => {
+                  const shop = shops.find((s) => s.id === item.shopId);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between hover:bg-[#FAF9F6]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-12 w-14 shrink-0 overflow-hidden rounded-md border border-[#E5E7EB] bg-[#EFECE5]">
+                          {item.id !== 'lst-combo-1' && (
+                            <FoodImage src={item.imageUrl} alt={item.title} />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-[#141715] truncate">
+                            {item.title}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#6B7280]">
+                            <span className="font-medium text-[#1B4332]">{item.shopName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums font-semibold text-[#141715]">
+                              ₹{item.discountedPriceInr}
+                            </span>
+                            <span className="line-through tabular-nums">₹{item.originalPriceInr}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{item.qtyLeft} left</span>
+                            {shop?.verificationStatus === 'Suspended' && (
+                              <span className="rounded bg-[#FEE2E2] px-1.5 py-0.5 text-[10px] font-bold text-[#991B1B]">
+                                Shop Suspended
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <a
+                          href={buildGoogleMapsSearchUrl(
+                            shop?.address || `${item.shopName}, Secunderabad, Telangana`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1B4332] hover:bg-[#ECF3EF]"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Maps
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRemovalReason(REMOVAL_REASONS[0]);
+                            setPendingRemoveListing(item);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove Listing
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* All Marketplace Shops */}
+          <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <div className="border-b border-[#E5E7EB] px-5 py-3.5">
+              <h2 className="text-sm font-bold text-[#141715]">
+                Marketplace Shops ({shops.length})
+              </h2>
+              <p className="text-xs text-[#6B7280]">
+                Suspending/removing a shop clears all of its active items from the live Customer feed.
+              </p>
+            </div>
+            <div className="divide-y divide-[#E5E7EB]">
+              {shops.map((shop) => {
+                const liveCount = listings.filter((l) => l.shopId === shop.id).length;
+                return (
+                  <div
+                    key={shop.id}
+                    className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between hover:bg-[#FAF9F6]"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#141715]">{shop.name}</span>
+                        <span className="rounded border border-[#E5E7EB] bg-[#FAF9F6] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                          {shop.category}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            shop.verificationStatus === 'Approved'
+                              ? 'bg-[#EBF2EE] text-[#1B4332]'
+                              : shop.verificationStatus === 'Suspended' ||
+                                  shop.verificationStatus === 'Rejected'
+                                ? 'bg-[#FEE2E2] text-[#991B1B]'
+                                : 'bg-[#FEF3C7] text-[#92400E]'
+                          }`}
+                        >
+                          {shop.verificationStatus}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#6B7280]">
+                        {shop.address} · <strong className="text-[#141715] tabular-nums">{liveCount}</strong> live listings
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={buildGoogleMapsSearchUrl(shop.address)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1B4332] hover:bg-[#ECF3EF]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Maps
+                      </a>
+                      {shop.verificationStatus === 'Suspended' ? (
+                        <button
+                          type="button"
+                          onClick={() => updateShopVerification(shop.id, 'Approved')}
+                          className="rounded-lg bg-[#1B4332] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#143326] cursor-pointer"
+                        >
+                          Reinstate Shop
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => removeShop(shop.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove / Suspend Shop
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -285,19 +672,21 @@ export function AdminPanel() {
 
                 {/* 3 Shop Photo Thumbnails */}
                 <div className="flex items-center gap-2">
-                  {[shop.photos.storefront, shop.photos.kitchen, shop.photos.signatureFood].map(
-                    (url, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setPreviewShop(shop)}
-                        className="h-12 w-16 overflow-hidden rounded-md border border-[#E5E7EB] bg-[#F3F4F6] hover:border-[#1B4332]"
-                        title="Preview shop trust photos"
-                      >
-                        <FoodImage src={url} alt={`${shop.name} photo ${idx + 1}`} className="h-full w-full object-cover" />
-                      </button>
-                    )
-                  )}
+                  {[
+                    { key: 'storefront', url: shop.photos.storefront },
+                    { key: 'kitchen', url: shop.photos.kitchen },
+                    { key: 'signatureFood', url: shop.photos.signatureFood },
+                  ].map((photo, idx) => (
+                    <button
+                      key={photo.key}
+                      type="button"
+                      onClick={() => setPreviewShop(shop)}
+                      className="h-12 w-16 overflow-hidden rounded-md border border-[#E5E7EB] bg-[#F3F4F6] hover:border-[#1B4332]"
+                      title="Preview shop trust photos"
+                    >
+                      <FoodImage src={photo.url} alt={`${shop.name} photo ${idx + 1}`} className="h-full w-full object-cover" />
+                    </button>
+                  ))}
                 </div>
 
                 {/* Approve / Reject Actions */}
@@ -390,10 +779,12 @@ export function AdminPanel() {
               </div>
               <div className="flex flex-wrap items-end gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#1B4332]">
+                  <label htmlFor="admin-commission-rate" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#1B4332]">
                     Default Rate (%)
                   </label>
                   <input
+                    id="admin-commission-rate"
+                    name="commissionPct"
                     type="number"
                     min={0}
                     max={35}
@@ -403,10 +794,12 @@ export function AdminPanel() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#1B4332]">
+                  <label htmlFor="admin-min-flat-fee" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#1B4332]">
                     Min Flat Fee (₹/item)
                   </label>
                   <input
+                    id="admin-min-flat-fee"
+                    name="minFlatFeeInr"
                     type="number"
                     min={0}
                     max={25}
@@ -680,6 +1073,81 @@ export function AdminPanel() {
                   Approve Shop
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Remove Listing Modal */}
+      {pendingRemoveListing && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setPendingRemoveListing(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm remove listing"
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-[#E5E7EB] bg-white overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#FAF9F6] px-5 py-3.5">
+              <h3 className="text-sm font-bold text-[#141715]">Remove Listing from Marketplace</h3>
+              <button
+                type="button"
+                onClick={() => setPendingRemoveListing(null)}
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#E5E7EB] bg-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-[#4B5563] leading-relaxed">
+                Are you sure you want to remove{' '}
+                <strong className="text-[#141715]">{pendingRemoveListing.title}</strong> from{' '}
+                <strong className="text-[#1B4332]">{pendingRemoveListing.shopName}</strong>? It will
+                disappear from the live Customer feed immediately.
+              </p>
+              <div>
+                <label
+                  htmlFor="remove-reason-select"
+                  className="block text-xs font-semibold text-[#141715] mb-1"
+                >
+                  Reason (optional)
+                </label>
+                <select
+                  id="remove-reason-select"
+                  value={removalReason}
+                  onChange={(e) => setRemovalReason(e.target.value)}
+                  className="w-full h-10 rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm focus:border-[#1B4332] focus:outline-none"
+                >
+                  {REMOVAL_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  onClick={() => setPendingRemoveListing(null)}
+                  className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-[#374151] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeListing(pendingRemoveListing.id, removalReason);
+                    setPendingRemoveListing(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#991B1B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7F1D1D] cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Confirm Remove
+                </button>
+              </div>
             </div>
           </div>
         </div>

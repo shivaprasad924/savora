@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   Clock,
+  ExternalLink,
   HeartHandshake,
   Leaf,
+  MapPin,
   Minus,
+  Navigation,
   Plus,
   Share2,
   ShieldCheck,
@@ -12,10 +15,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { CustomerOrder, FoodListing, ShopRecord } from '../../types';
+import { CustomerOrder, FoodListing, PaymentMethod, ShopRecord } from '../../types';
 import { TranslationPack } from '../../data/translations';
 import {
   NGO_DONATION_AMOUNT_INR,
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsSearchUrl,
   computeFoodImpact,
   computeGroupSplit,
   computeOrderTotal,
@@ -26,13 +31,18 @@ interface ListingDetailModalProps {
   listing: FoodListing | null;
   shop?: ShopRecord;
   freshnessScore: number;
+  customerLocation: string;
+  isCustomerSignedIn: boolean;
   t: TranslationPack;
   onClose: () => void;
+  onEditLocation: () => void;
+  onRequireSignIn: () => void;
   onConfirmOrder: (params: {
     listingId: string;
     qty: number;
     includeNgoDonation: boolean;
     isGroupRescue?: boolean;
+    paymentMethod?: PaymentMethod;
   }) => CustomerOrder | null;
   onGoToOrders: () => void;
   onShareGroupRescue: (message: string) => void;
@@ -42,14 +52,19 @@ export function ListingDetailModal({
   listing,
   shop,
   freshnessScore,
+  customerLocation,
+  isCustomerSignedIn,
   t,
   onClose,
+  onEditLocation,
+  onRequireSignIn,
   onConfirmOrder,
   onGoToOrders,
   onShareGroupRescue,
 }: ListingDetailModalProps) {
   const [qty, setQty] = useState(1);
   const [includeNgo, setIncludeNgo] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
   const [groupRescueActive, setGroupRescueActive] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<CustomerOrder | null>(null);
   const [isPaying, setIsPaying] = useState(false);
@@ -57,6 +72,7 @@ export function ListingDetailModal({
   useEffect(() => {
     setQty(1);
     setIncludeNgo(false);
+    setPaymentMethod('UPI');
     setGroupRescueActive(false);
     setConfirmedOrder(null);
     setIsPaying(false);
@@ -91,8 +107,16 @@ export function ListingDetailModal({
     );
   };
 
+  const shopAddress = shop?.address || `${listing.shopName}, Secunderabad, Telangana`;
+  const shopMapsUrl = buildGoogleMapsSearchUrl(shopAddress);
+  const directionsUrl = buildGoogleMapsDirectionsUrl(customerLocation, shopAddress);
+
   const handleReserve = () => {
     if (listing.qtyLeft <= 0) return;
+    if (!isCustomerSignedIn) {
+      onRequireSignIn();
+      return;
+    }
     setIsPaying(true);
     window.setTimeout(() => {
       const order = onConfirmOrder({
@@ -100,6 +124,7 @@ export function ListingDetailModal({
         qty,
         includeNgoDonation: includeNgo,
         isGroupRescue: groupRescueActive,
+        paymentMethod,
       });
       setIsPaying(false);
       if (order) {
@@ -197,15 +222,41 @@ export function ListingDetailModal({
                 </div>
               )}
 
-              {/* Pickup Window */}
-              <div className="flex items-center justify-between py-2.5 border-y border-[#E5E7EB] text-sm">
-                <div className="flex items-center gap-2 text-[#57534E]">
-                  <Clock className="w-4 h-4 text-[#1B4332]" />
-                  <span>{t.pickupWindow}</span>
+              {/* Pickup Window + Saved Customer Location */}
+              <div className="py-2.5 border-y border-[#E5E7EB] space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#57534E]">
+                    <Clock className="w-4 h-4 text-[#1B4332]" />
+                    <span>{t.pickupWindow}</span>
+                  </div>
+                  <span className="font-semibold text-[#1C1917] tabular-nums">
+                    {listing.pickupWindow}
+                  </span>
                 </div>
-                <span className="font-semibold text-[#1C1917] tabular-nums">
-                  {listing.pickupWindow}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[#57534E] min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-[#D96B27] shrink-0" />
+                    <span className="truncate">Your location: <strong className="text-[#1C1917]">{customerLocation}</strong></span>
+                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onEditLocation}
+                      className="font-semibold text-[#1B4332] hover:underline cursor-pointer"
+                    >
+                      Edit Location
+                    </button>
+                    <a
+                      href={shopMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#D96B27] hover:underline"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      Open in Google Maps
+                    </a>
+                  </div>
+                </div>
               </div>
 
               {/* Mandatory Safety Info Block */}
@@ -329,13 +380,40 @@ export function ListingDetailModal({
                 </span>
               </div>
 
+              {/* Payment Method Selector */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#1C1917]">Payment Method</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['UPI', 'Card', 'Wallet'] as PaymentMethod[]).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() => setPaymentMethod(method)}
+                      className={`py-2 px-3 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                        paymentMethod === method
+                          ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                          : 'bg-white text-[#44403C] border-[#E5E7EB] hover:border-[#1B4332]/50'
+                      }`}
+                    >
+                      {method}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={handleReserve}
                 disabled={listing.qtyLeft <= 0 || isPaying}
                 className="w-full py-3 px-4 bg-[#D96B27] hover:bg-[#BE581A] disabled:bg-[#D6D3D1] disabled:cursor-not-allowed text-white text-sm font-semibold rounded-md transition-colors flex items-center justify-between cursor-pointer"
               >
-                <span>{isPaying ? 'Processing UPI / Card...' : t.reserveAndPay}</span>
+                <span>
+                  {isPaying
+                    ? `Processing ${paymentMethod}...`
+                    : isCustomerSignedIn
+                      ? `${t.reserveAndPay} (${paymentMethod})`
+                      : 'Sign In to Reserve & Pay'}
+                </span>
                 <span className="font-mono tabular-nums">₹{totals.total}</span>
               </button>
             </div>
@@ -393,6 +471,27 @@ export function ListingDetailModal({
                 {confirmedOrder.isGroupRescue && ' · Group Rescue split active'}
                 {confirmedOrder.ngoDonationInr > 0 && ' · +1 NGO meal donated'}
               </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <a
+                href={directionsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 border border-[#1B4332] bg-[#ECF3EF] hover:bg-[#DCE9E1] rounded-md text-xs font-semibold text-[#1B4332]"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                Directions to Shop
+              </a>
+              <a
+                href={shopMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 border border-[#E5E7EB] bg-white hover:bg-[#FAF9F6] rounded-md text-xs font-semibold text-[#1C1917]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open in Google Maps
+              </a>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

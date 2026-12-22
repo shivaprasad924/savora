@@ -4,9 +4,11 @@ import {
   AuthSession,
   CommissionRules,
   CustomerOrder,
+  CustomerSession,
   FoodListing,
   Language,
   OrderStatus,
+  PaymentMethod,
   SafetyReport,
   ShopCategory,
   ShopPhotos,
@@ -41,25 +43,64 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'savora_full_platform_v2';
+const CUSTOMER_SESSION_KEY = 'savora_customer_session';
+
+function loadSavedCustomerSession(): CustomerSession | null {
+  try {
+    const raw = window.localStorage.getItem(CUSTOMER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CustomerSession>;
+    if (typeof parsed.name === 'string' && typeof parsed.phone === 'string' && parsed.phone) {
+      return {
+        name: parsed.name,
+        phone: parsed.phone,
+        location:
+          typeof parsed.location === 'string' && parsed.location.trim()
+            ? parsed.location.trim()
+            : 'Alwal, Secunderabad, Telangana',
+        signedInAt: parsed.signedInAt || new Date().toISOString(),
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
 
 function loadInitialState(): PersistedState {
+  const savedCustomer = loadSavedCustomerSession();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       if (Array.isArray(parsed.listings) && Array.isArray(parsed.orders)) {
+        const persistedSession = parsed.session ?? null;
+        const resolvedSession: AuthSession | null =
+          persistedSession ??
+          (savedCustomer
+            ? {
+                role: 'customer',
+                name: savedCustomer.name,
+                phone: savedCustomer.phone,
+                location: savedCustomer.location,
+              }
+            : null);
+
+        const resolvedLocation =
+          savedCustomer?.location ||
+          (typeof parsed.activeLocation === 'string' && parsed.activeLocation
+            ? parsed.activeLocation
+            : 'Alwal, Secunderabad, Telangana');
+
         return {
-          listings: parsed.listings.length > 0 ? parsed.listings : INITIAL_LISTINGS,
+          listings: parsed.listings,
           orders: parsed.orders,
           shops: Array.isArray(parsed.shops) && parsed.shops.length > 0 ? parsed.shops : INITIAL_SHOPS,
           reports: Array.isArray(parsed.reports) ? parsed.reports : INITIAL_REPORTS,
           savedIds: Array.isArray(parsed.savedIds) ? parsed.savedIds : ['lst-biryani-1', 'lst-2'],
           language: parsed.language === 'te' || parsed.language === 'hi' ? parsed.language : 'en',
-          activeLocation:
-            typeof parsed.activeLocation === 'string' && parsed.activeLocation
-              ? parsed.activeLocation
-              : 'Secunderabad, Telangana',
-          session: parsed.session ?? null,
+          activeLocation: resolvedLocation,
+          session: resolvedSession,
           commissionRules: parsed.commissionRules ?? DEFAULT_COMMISSION_RULES,
         };
       }
@@ -74,8 +115,15 @@ function loadInitialState(): PersistedState {
     reports: INITIAL_REPORTS,
     savedIds: ['lst-biryani-1', 'lst-2'],
     language: 'en',
-    activeLocation: 'Secunderabad, Telangana',
-    session: null,
+    activeLocation: savedCustomer?.location || 'Alwal, Secunderabad, Telangana',
+    session: savedCustomer
+      ? {
+          role: 'customer',
+          name: savedCustomer.name,
+          phone: savedCustomer.phone,
+          location: savedCustomer.location,
+        }
+      : null,
     commissionRules: DEFAULT_COMMISSION_RULES,
   };
 }
@@ -102,7 +150,8 @@ interface SavoraContextValue {
   setActiveView: (view: ActiveView) => void;
   authModalOpen: boolean;
   authDefaultTab: 'customer' | 'business' | 'admin';
-  openAuthModal: (tab?: 'customer' | 'business' | 'admin') => void;
+  authBusinessMode: 'login' | 'signup';
+  openAuthModal: (tab?: 'customer' | 'business' | 'admin', businessMode?: 'login' | 'signup') => void;
   closeAuthModal: () => void;
   addSurplusModalOpen: boolean;
   openAddSurplusModal: () => void;
@@ -110,10 +159,14 @@ interface SavoraContextValue {
   storefrontSetupOpen: boolean;
   openStorefrontSetup: () => void;
   closeStorefrontSetup: () => void;
+  locationModalOpen: boolean;
+  openLocationModal: () => void;
+  closeLocationModal: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
   activeLocation: string;
   setActiveLocation: (loc: string) => void;
+  updateCustomerLocation: (loc: string) => void;
   listings: FoodListing[];
   orders: CustomerOrder[];
   shops: ShopRecord[];
@@ -128,7 +181,7 @@ interface SavoraContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   clearToast: () => void;
-  loginCustomer: (phone: string, name?: string) => void;
+  loginCustomer: (phone: string, name?: string, location?: string) => void;
   loginExistingBusiness: (shopId: string) => void;
   registerNewShop: (input: RegisterShopInput) => ShopRecord;
   loginAdmin: (email: string) => void;
@@ -136,11 +189,14 @@ interface SavoraContextValue {
   saveShopPhotos: (shopId: string, photos: ShopPhotos) => void;
   toggleSaved: (listingId: string) => void;
   publishListing: (listing: Omit<FoodListing, 'id' | 'publishedAt'>) => FoodListing;
+  removeListing: (listingId: string, reason?: string) => void;
+  removeShop: (shopId: string) => void;
   createOrder: (params: {
     listingId: string;
     qty: number;
     includeNgoDonation: boolean;
     isGroupRescue?: boolean;
+    paymentMethod?: PaymentMethod;
   }) => CustomerOrder | null;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   updateShopVerification: (shopId: string, status: 'Approved' | 'Rejected' | 'Suspended') => void;
@@ -159,12 +215,14 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       ? 'business'
       : initial.session?.role === 'admin'
         ? 'admin'
-        : 'marketplace'
+        : 'landing'
   );
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authDefaultTab, setAuthDefaultTab] = useState<'customer' | 'business' | 'admin'>('customer');
+  const [authBusinessMode, setAuthBusinessMode] = useState<'login' | 'signup'>('login');
   const [addSurplusModalOpen, setAddSurplusModalOpen] = useState(false);
   const [storefrontSetupOpen, setStorefrontSetupOpen] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
 
   const [language, setLanguage] = useState<Language>(initial.language);
   const [activeLocation, setActiveLocation] = useState<string>(initial.activeLocation);
@@ -235,19 +293,67 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
     return shops.find((s) => s.id === session.shopId) || shops[0] || null;
   }, [session, shops]);
 
-  const openAuthModal = useCallback((tab: 'customer' | 'business' | 'admin' = 'customer') => {
-    setAuthDefaultTab(tab);
-    setAuthModalOpen(true);
-  }, []);
+  const openAuthModal = useCallback(
+    (tab: 'customer' | 'business' | 'admin' = 'customer', businessMode: 'login' | 'signup' = 'login') => {
+      setAuthDefaultTab(tab);
+      setAuthBusinessMode(businessMode);
+      setAuthModalOpen(true);
+    },
+    []
+  );
 
-  const loginCustomer = useCallback(
-    (phone: string, name = 'Ananya Rao') => {
-      setSession({ role: 'customer', phone, name });
-      setActiveView('marketplace');
-      setAuthModalOpen(false);
-      showToast(`Signed in as ${name}`);
+  const updateCustomerLocation = useCallback(
+    (rawLocation: string) => {
+      const cleaned = rawLocation.trim();
+      if (!cleaned) return;
+      setActiveLocation(cleaned);
+      setSession((prev) =>
+        prev && prev.role === 'customer' ? { ...prev, location: cleaned } : prev
+      );
+      try {
+        const existing = loadSavedCustomerSession();
+        if (existing) {
+          window.localStorage.setItem(
+            CUSTOMER_SESSION_KEY,
+            JSON.stringify({ ...existing, location: cleaned })
+          );
+        }
+      } catch {
+        // Ignore storage write errors
+      }
+      setLocationModalOpen(false);
+      showToast(`Location updated to ${cleaned}`);
     },
     [showToast]
+  );
+
+  const loginCustomer = useCallback(
+    (phone: string, name = 'Ananya Rao', location?: string) => {
+      const cleanName = name.trim() || 'Ananya Rao';
+      const cleanLocation = (location || activeLocation || 'Alwal, Secunderabad, Telangana').trim();
+      const customerRecord: CustomerSession = {
+        name: cleanName,
+        phone: phone.trim(),
+        location: cleanLocation,
+        signedInAt: new Date().toISOString(),
+      };
+      try {
+        window.localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(customerRecord));
+      } catch {
+        // Ignore storage write errors
+      }
+      setActiveLocation(cleanLocation);
+      setSession({
+        role: 'customer',
+        phone: customerRecord.phone,
+        name: customerRecord.name,
+        location: customerRecord.location,
+      });
+      setActiveView('marketplace');
+      setAuthModalOpen(false);
+      showToast(`Signed in as ${cleanName} — saved on this device`);
+    },
+    [activeLocation, showToast]
   );
 
   const loginExistingBusiness = useCallback(
@@ -339,11 +445,17 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(() => {
+    try {
+      window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
+    } catch {
+      // Ignore storage removal errors
+    }
     setSession(null);
-    setActiveView('marketplace');
+    setActiveView('landing');
     setStorefrontSetupOpen(false);
     setAddSurplusModalOpen(false);
-    showToast('Signed out');
+    setLocationModalOpen(false);
+    showToast('Logged out successfully');
   }, [showToast]);
 
   const saveShopPhotos = useCallback(
@@ -418,17 +530,59 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const removeListing = useCallback(
+    (listingId: string, reason?: string) => {
+      const target = listings.find((l) => l.id === listingId);
+      if (!target) return;
+      setListings((prev) => prev.filter((item) => item.id !== listingId));
+      setSavedIds((prev) => prev.filter((id) => id !== listingId));
+      setShops((prev) =>
+        prev.map((shop) =>
+          shop.id === target.shopId
+            ? { ...shop, activeListingsCount: Math.max(0, shop.activeListingsCount - 1) }
+            : shop
+        )
+      );
+      const reasonSuffix = reason ? ` (${reason})` : '';
+      showToast(`Removed "${target.title}" from live marketplace${reasonSuffix}`);
+    },
+    [listings, showToast]
+  );
+
+  const removeShop = useCallback(
+    (shopId: string) => {
+      const targetShop = shops.find((s) => s.id === shopId);
+      if (!targetShop) return;
+      setShops((prev) =>
+        prev.map((s) =>
+          s.id === shopId ? { ...s, verificationStatus: 'Suspended', activeListingsCount: 0 } : s
+        )
+      );
+      setListings((prev) => prev.filter((item) => item.shopId !== shopId));
+      setSavedIds((prev) => {
+        const shopListingIds = new Set(
+          listings.filter((l) => l.shopId === shopId).map((l) => l.id)
+        );
+        return prev.filter((id) => !shopListingIds.has(id));
+      });
+      showToast(`${targetShop.name} removed/suspended and its live listings cleared`);
+    },
+    [shops, listings, showToast]
+  );
+
   const createOrder = useCallback(
     ({
       listingId,
       qty,
       includeNgoDonation,
       isGroupRescue = false,
+      paymentMethod = 'UPI',
     }: {
       listingId: string;
       qty: number;
       includeNgoDonation: boolean;
       isGroupRescue?: boolean;
+      paymentMethod?: PaymentMethod;
     }): CustomerOrder | null => {
       const target = listings.find((l) => l.id === listingId);
       if (!target || target.qtyLeft <= 0) return null;
@@ -464,6 +618,10 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
         status: 'Confirmed',
         createdAt: `Today, ${nowLabel}`,
         customerName: session?.role === 'customer' ? session.name : 'Ananya Rao',
+        customerLocation:
+          (session?.role === 'customer' ? session.location : undefined) || activeLocation,
+        paymentMethod,
+        paymentStatus: 'Paid',
         foodSavedGrams: impact.foodSavedGrams,
         co2AvoidedKg: impact.co2AvoidedKg,
         isSurpriseBag: target.isSurpriseBag,
@@ -492,13 +650,21 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       showToast(`Order confirmed — Pickup code ${order.pickupCode}`);
       return order;
     },
-    [listings, commissionRules, session, showToast]
+    [listings, commissionRules, session, activeLocation, showToast]
   );
 
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
       setOrders((prev) =>
-        prev.map((order) => (order.id === orderId ? { ...order, status } : order))
+        prev.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                status,
+                paymentStatus: status === 'Cancelled' ? 'Refunded' : order.paymentStatus || 'Paid',
+              }
+            : order
+        )
       );
       showToast(`Order marked as ${status}`);
     },
@@ -573,13 +739,14 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
 
   const resetDemoData = useCallback(() => {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
     setListings(INITIAL_LISTINGS);
     setOrders(INITIAL_ORDERS);
     setShops(INITIAL_SHOPS);
     setReports(INITIAL_REPORTS);
     setSavedIds(['lst-biryani-1', 'lst-2']);
     setLanguage('en');
-    setActiveLocation('Secunderabad, Telangana');
+    setActiveLocation('Alwal, Secunderabad, Telangana');
     setSession(null);
     setActiveView('marketplace');
     setCommissionRules(DEFAULT_COMMISSION_RULES);
@@ -593,6 +760,7 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       setActiveView,
       authModalOpen,
       authDefaultTab,
+      authBusinessMode,
       openAuthModal,
       closeAuthModal: () => setAuthModalOpen(false),
       addSurplusModalOpen,
@@ -601,10 +769,14 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       storefrontSetupOpen,
       openStorefrontSetup: () => setStorefrontSetupOpen(true),
       closeStorefrontSetup: () => setStorefrontSetupOpen(false),
+      locationModalOpen,
+      openLocationModal: () => setLocationModalOpen(true),
+      closeLocationModal: () => setLocationModalOpen(false),
       language,
       setLanguage,
       activeLocation,
       setActiveLocation,
+      updateCustomerLocation,
       listings,
       orders,
       shops,
@@ -627,6 +799,8 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       saveShopPhotos,
       toggleSaved,
       publishListing,
+      removeListing,
+      removeShop,
       createOrder,
       updateOrderStatus,
       updateShopVerification,
@@ -639,11 +813,14 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       activeView,
       authModalOpen,
       authDefaultTab,
+      authBusinessMode,
       openAuthModal,
       addSurplusModalOpen,
       storefrontSetupOpen,
+      locationModalOpen,
       language,
       activeLocation,
+      updateCustomerLocation,
       listings,
       orders,
       shops,
@@ -665,6 +842,8 @@ export function SavoraProvider({ children }: { children: React.ReactNode }) {
       saveShopPhotos,
       toggleSaved,
       publishListing,
+      removeListing,
+      removeShop,
       createOrder,
       updateOrderStatus,
       updateShopVerification,

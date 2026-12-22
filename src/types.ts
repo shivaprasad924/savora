@@ -2,7 +2,7 @@ export type UserRole = 'guest' | 'customer' | 'business' | 'admin';
 export type Language = 'en' | 'te' | 'hi';
 export type CustomerTab = 'discover' | 'saved' | 'orders' | 'impact';
 export type DiscoverMode = 'list' | 'map';
-export type ActiveView = 'marketplace' | 'business' | 'admin';
+export type ActiveView = 'landing' | 'marketplace' | 'business' | 'admin';
 
 export type ListingCategory =
   | 'all'
@@ -20,12 +20,23 @@ export type VerificationStatus = 'Pending' | 'Approved' | 'Rejected' | 'Suspende
 export type ReportSeverity = 'High' | 'Medium' | 'Low';
 export type ReportStatus = 'Open' | 'Dismissed' | 'Shop Suspended';
 
+export type PaymentMethod = 'UPI' | 'Card' | 'Wallet';
+export type PaymentStatus = 'Paid' | 'Refunded';
+
 export interface AuthSession {
   role: Exclude<UserRole, 'guest'>;
   name: string;
   email?: string;
   phone?: string;
   shopId?: string;
+  location?: string;
+}
+
+export interface CustomerSession {
+  name: string;
+  phone: string;
+  location: string;
+  signedInAt: string;
 }
 
 export interface CommissionRules {
@@ -108,6 +119,9 @@ export interface CustomerOrder {
   status: OrderStatus;
   createdAt: string;
   customerName: string;
+  customerLocation?: string;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
   foodSavedGrams: number;
   co2AvoidedKg: number;
   isSurpriseBag: boolean;

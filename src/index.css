@@ -16,6 +16,10 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   html,
   body {
     background-color: #FAF9F6;
@@ -45,4 +49,53 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes savora-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes savora-draw-stroke {
+  from {
+    stroke-dashoffset: 180;
+    opacity: 0.4;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-savora-enter {
+  animation: savora-slide-up 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-savora-enter-delay {
+  animation: savora-slide-up 700ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+}
+
+.animate-savora-stroke {
+  stroke-dasharray: 180;
+  animation: savora-draw-stroke 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-savora-enter,
+  .animate-savora-enter-delay,
+  .animate-savora-stroke {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
 }

@@ -126,9 +126,12 @@ export function StorefrontSetupModal() {
                 </div>
                 <div>
                   <input
+                    id={`storefront-upload-${slot.key}`}
+                    name={`storefront-${slot.key}`}
                     ref={slot.inputRef}
                     type="file"
                     accept="image/*"
+                    aria-label={`Upload ${slot.title}`}
                     onChange={(e) => handleFile(e, slot.setter)}
                     className="hidden"
                   />

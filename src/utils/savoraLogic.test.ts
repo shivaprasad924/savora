@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsSearchUrl,
   canPublishListing,
   computeCommissionSplit,
   computeCustomerStats,
@@ -9,6 +11,7 @@ import {
   computeFreshnessScore,
   computeGroupSplit,
   computeOrderTotal,
+  computeOrdersLedgerSummary,
   filterListings,
   generatePickupCode,
   isValidFssaiNumber,
@@ -164,4 +167,72 @@ test('computeCustomerStats ignores cancelled orders', () => {
   assert.equal(stats.mealsSaved, 1);
   assert.equal(stats.ngoMealsDonated, 1);
   assert.equal(stats.co2AvoidedKg, 1.1);
+});
+
+test('Google Maps URL builders encode origin, destination, and query safely', () => {
+  const searchUrl = buildGoogleMapsSearchUrl('Alwal, Secunderabad, Telangana');
+  assert.equal(
+    searchUrl,
+    'https://www.google.com/maps/search/?api=1&query=Alwal%2C%20Secunderabad%2C%20Telangana'
+  );
+  const dirUrl = buildGoogleMapsDirectionsUrl('Alwal, Secunderabad', 'Paradise Circle, Secunderabad');
+  assert.equal(
+    dirUrl,
+    'https://www.google.com/maps/dir/?api=1&origin=Alwal%2C%20Secunderabad&destination=Paradise%20Circle%2C%20Secunderabad'
+  );
+});
+
+test('computeOrdersLedgerSummary aggregates paid, refunded, NGO, commission, and settled vs payable totals', () => {
+  const base: CustomerOrder = {
+    id: 'o1',
+    listingId: 'l1',
+    shopId: 's1',
+    shopName: 'Urban Tadka',
+    itemTitle: 'Paneer Combo',
+    imageUrl: '',
+    pickupCode: '1234',
+    pickupWindow: '9:00 PM',
+    qty: 1,
+    unitPriceInr: 120,
+    subtotalInr: 120,
+    commissionFeeInr: 18,
+    commissionPctApplied: 15,
+    netOwnerPayoutInr: 102,
+    payoutSettled: false,
+    ngoDonationInr: 30,
+    totalInr: 150,
+    status: 'Confirmed',
+    createdAt: 'Today',
+    customerName: 'Ananya',
+    customerLocation: 'Alwal, Secunderabad',
+    paymentMethod: 'UPI',
+    paymentStatus: 'Paid',
+    foodSavedGrams: 480,
+    co2AvoidedKg: 1.15,
+    isSurpriseBag: false,
+  };
+  const settledOrder: CustomerOrder = {
+    ...base,
+    id: 'o2',
+    ngoDonationInr: 0,
+    totalInr: 120,
+    payoutSettled: true,
+    status: 'Collected',
+  };
+  const refundedOrder: CustomerOrder = {
+    ...base,
+    id: 'o3',
+    status: 'Cancelled',
+    paymentStatus: 'Refunded',
+  };
+  const summary = computeOrdersLedgerSummary([base, settledOrder, refundedOrder]);
+  assert.equal(summary.totalOrders, 3);
+  assert.equal(summary.paidOrdersCount, 2);
+  assert.equal(summary.refundedOrdersCount, 1);
+  assert.equal(summary.totalPaymentsReceivedInr, 270);
+  assert.equal(summary.totalNgoDonationsInr, 30);
+  assert.equal(summary.totalCommissionEarnedInr, 36);
+  assert.equal(summary.totalShopPayoutInr, 204);
+  assert.equal(summary.settledShopPayoutInr, 102);
+  assert.equal(summary.payableShopPayoutInr, 102);
 });

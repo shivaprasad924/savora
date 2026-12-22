@@ -257,3 +257,65 @@ export function computeMerchantFinancials(
     collectedCount,
   };
 }
+
+export function buildGoogleMapsSearchUrl(query: string): string {
+  const safeQuery = query.trim() || 'Secunderabad, Telangana';
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(safeQuery)}`;
+}
+
+export function buildGoogleMapsDirectionsUrl(origin: string, destination: string): string {
+  const safeOrigin = origin.trim() || 'Secunderabad, Telangana';
+  const safeDest = destination.trim() || 'Secunderabad, Telangana';
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(safeOrigin)}&destination=${encodeURIComponent(safeDest)}`;
+}
+
+export function computeOrdersLedgerSummary(orders: CustomerOrder[]): {
+  totalOrders: number;
+  paidOrdersCount: number;
+  refundedOrdersCount: number;
+  totalPaymentsReceivedInr: number;
+  totalNgoDonationsInr: number;
+  totalCommissionEarnedInr: number;
+  totalShopPayoutInr: number;
+  settledShopPayoutInr: number;
+  payableShopPayoutInr: number;
+} {
+  let paidOrdersCount = 0;
+  let refundedOrdersCount = 0;
+  let totalPaymentsReceivedInr = 0;
+  let totalNgoDonationsInr = 0;
+  let totalCommissionEarnedInr = 0;
+  let totalShopPayoutInr = 0;
+  let settledShopPayoutInr = 0;
+  let payableShopPayoutInr = 0;
+
+  for (const order of orders) {
+    const isRefunded = order.paymentStatus === 'Refunded' || order.status === 'Cancelled';
+    if (isRefunded) {
+      refundedOrdersCount += 1;
+      continue;
+    }
+    paidOrdersCount += 1;
+    totalPaymentsReceivedInr += order.totalInr;
+    totalNgoDonationsInr += order.ngoDonationInr;
+    totalCommissionEarnedInr += order.commissionFeeInr;
+    totalShopPayoutInr += order.netOwnerPayoutInr;
+    if (order.payoutSettled) {
+      settledShopPayoutInr += order.netOwnerPayoutInr;
+    } else {
+      payableShopPayoutInr += order.netOwnerPayoutInr;
+    }
+  }
+
+  return {
+    totalOrders: orders.length,
+    paidOrdersCount,
+    refundedOrdersCount,
+    totalPaymentsReceivedInr,
+    totalNgoDonationsInr,
+    totalCommissionEarnedInr,
+    totalShopPayoutInr,
+    settledShopPayoutInr,
+    payableShopPayoutInr,
+  };
+}

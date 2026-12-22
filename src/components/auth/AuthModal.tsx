@@ -5,16 +5,11 @@ import {
   ShieldCheck,
   Store,
   Upload,
-  User,
   X,
 } from 'lucide-react';
 import { useSavora } from '../../context/SavoraContext';
 import { ShopCategory } from '../../types';
-import {
-  generateOtpCode,
-  isValidFssaiNumber,
-  isValidMobileNumber,
-} from '../../utils/savoraLogic';
+import { isValidFssaiNumber } from '../../utils/savoraLogic';
 
 type AuthTab = 'customer' | 'business' | 'admin';
 type BusinessMode = 'login' | 'signup';
@@ -23,6 +18,7 @@ export function AuthModal() {
   const {
     authModalOpen,
     authDefaultTab,
+    authBusinessMode,
     closeAuthModal,
     loginCustomer,
     loginExistingBusiness,
@@ -30,18 +26,17 @@ export function AuthModal() {
     loginAdmin,
     shops,
     commissionRules,
-    showToast,
+    activeLocation,
   } = useSavora();
 
   const [tab, setTab] = useState<AuthTab>(authDefaultTab);
   const [businessMode, setBusinessMode] = useState<BusinessMode>('login');
   const docInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Customer OTP state
+  // Customer state (no OTP required)
   const [custPhone, setCustPhone] = useState('9848012345');
   const [custName, setCustName] = useState('Ananya Rao');
-  const [custOtpSent, setCustOtpSent] = useState(false);
-  const [custOtp, setCustOtp] = useState('');
+  const [custLocation, setCustLocation] = useState(activeLocation || 'Alwal, Secunderabad, Telangana');
   const [custError, setCustError] = useState('');
 
   // Business Multi-Step Signup state
@@ -49,9 +44,6 @@ export function AuthModal() {
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
-  const [bizOtpSent, setBizOtpSent] = useState(false);
-  const [bizOtpVerified, setBizOtpVerified] = useState(false);
-  const [bizOtp, setBizOtp] = useState('');
 
   const [shopCategory, setShopCategory] = useState<ShopCategory>('Restaurant');
   const [shopName, setShopName] = useState('');
@@ -76,12 +68,13 @@ export function AuthModal() {
   useEffect(() => {
     if (!authModalOpen) return;
     setTab(authDefaultTab);
+    setBusinessMode(authBusinessMode);
+    setStep(1);
     setCustError('');
     setBizError('');
     setAdminError('');
-    setCustOtpSent(false);
-    setCustOtp('');
-  }, [authModalOpen, authDefaultTab]);
+    setCustLocation(activeLocation || 'Alwal, Secunderabad, Telangana');
+  }, [authModalOpen, authDefaultTab, authBusinessMode, activeLocation]);
 
   useEffect(() => {
     if (!authModalOpen) return;
@@ -96,48 +89,18 @@ export function AuthModal() {
 
   const fssaiValid = isValidFssaiNumber(fssaiNumber);
 
-  const handleSendCustomerOtp = () => {
-    if (!isValidMobileNumber(custPhone)) {
-      setCustError('Enter a valid 10-digit Indian mobile number.');
+  const handleVerifyCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!custName.trim()) {
+      setCustError('Enter your full name to continue.');
+      return;
+    }
+    if (!custLocation.trim()) {
+      setCustError('Enter your delivery/home area (e.g., Alwal, Secunderabad).');
       return;
     }
     setCustError('');
-    setCustOtpSent(true);
-    const code = generateOtpCode();
-    showToast(`Demo OTP sent to +91 ${custPhone}: ${code}`);
-  };
-
-  const handleVerifyCustomer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!custOtpSent) {
-      handleSendCustomerOtp();
-      return;
-    }
-    if (custOtp.trim().length !== 6) {
-      setCustError('Enter the 6-digit OTP (demo code: 482910).');
-      return;
-    }
-    loginCustomer(custPhone, custName.trim() || 'Ananya Rao');
-  };
-
-  const handleSendBizOtp = () => {
-    if (!isValidMobileNumber(ownerPhone)) {
-      setBizError('Enter a valid 10-digit mobile number first.');
-      return;
-    }
-    setBizError('');
-    setBizOtpSent(true);
-    showToast(`Demo OTP sent to +91 ${ownerPhone}: ${generateOtpCode()}`);
-  };
-
-  const handleVerifyBizOtp = () => {
-    if (bizOtp.trim().length !== 6) {
-      setBizError('Enter the 6-digit OTP (demo code: 482910).');
-      return;
-    }
-    setBizError('');
-    setBizOtpVerified(true);
-    showToast('Owner mobile verified');
+    loginCustomer(custPhone.trim() || 'Not provided', custName.trim(), custLocation.trim());
   };
 
   const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -156,8 +119,8 @@ export function AuthModal() {
   const handleBizNext = () => {
     setBizError('');
     if (step === 1) {
-      if (!ownerName.trim() || !ownerEmail.includes('@') || !bizOtpVerified) {
-        setBizError('Complete name, valid email, and verify the mobile OTP.');
+      if (!ownerName.trim() || !ownerEmail.includes('@')) {
+        setBizError('Enter owner name and a valid business email.');
         return;
       }
       setStep(2);
@@ -230,9 +193,17 @@ export function AuthModal() {
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between shrink-0">
           <div>
-            <h2 className="text-base font-bold text-[#1C1917]">Sign In / Join Savora</h2>
+            <h2 className="text-base font-bold text-[#1C1917]">
+              {authDefaultTab === 'customer'
+                ? 'Customer Login / Sign Up'
+                : authDefaultTab === 'admin'
+                  ? 'Admin Operations Login'
+                  : 'Partner Kitchen Portal'}
+            </h2>
             <p className="text-xs text-[#57534E]">
-              One platform for customers, local kitchens, and verification admins
+              {authDefaultTab === 'customer'
+                ? 'Sign in once — stays logged in automatically on this device'
+                : 'Restricted portal for partner restaurants, bakeries, and Savora operations'}
             </p>
           </div>
           <button
@@ -245,36 +216,37 @@ export function AuthModal() {
           </button>
         </div>
 
-        {/* 3 Role Tabs */}
-        <div className="px-5 pt-3 pb-2 border-b border-[#E5E7EB] bg-[#FAF9F6] shrink-0">
-          <div className="grid grid-cols-3 gap-1 bg-white border border-[#E5E7EB] rounded-lg p-1">
-            {(
-              [
-                { id: 'customer', label: 'Customer', icon: User },
-                { id: 'business', label: 'Restaurant / Bakery', icon: Store },
-                { id: 'admin', label: 'Admin', icon: ShieldCheck },
-              ] as const
-            ).map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[#1B4332] text-white font-semibold'
-                      : 'text-[#57534E] hover:text-[#1C1917]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 hidden sm:inline shrink-0" />
-                  <span className="truncate">{t.label}</span>
-                </button>
-              );
-            })}
+        {/* Show Partner / Admin switcher ONLY inside the Partner / Admin portal */}
+        {authDefaultTab !== 'customer' && (
+          <div className="px-5 pt-3 pb-2 border-b border-[#E5E7EB] bg-[#FAF9F6] shrink-0">
+            <div className="grid grid-cols-2 gap-1 bg-white border border-[#E5E7EB] rounded-lg p-1">
+              {(
+                [
+                  { id: 'business', label: 'Restaurant / Bakery', icon: Store },
+                  { id: 'admin', label: 'Admin Console', icon: ShieldCheck },
+                ] as const
+              ).map((t) => {
+                const Icon = t.icon;
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#1B4332] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Scrollable Body */}
         <div className="p-5 overflow-y-auto flex-1">
@@ -292,69 +264,54 @@ export function AuthModal() {
                 </label>
                 <input
                   id="cust-name"
+                  name="name"
                   type="text"
+                  autoComplete="name"
                   value={custName}
                   onChange={(e) => setCustName(e.target.value)}
                   className="w-full h-10 px-3 border border-[#E5E7EB] rounded-md text-sm focus:border-[#1B4332] focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="cust-phone" className="block text-xs font-semibold text-[#1C1917] mb-1">
-                  Mobile Number (+91)
+                <label htmlFor="cust-location" className="block text-xs font-semibold text-[#1C1917] mb-1">
+                  Delivery / Home Area
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    id="cust-phone"
-                    type="tel"
-                    maxLength={10}
-                    value={custPhone}
-                    onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                    placeholder="10-digit mobile number"
-                    className="flex-1 h-10 px-3 border border-[#E5E7EB] rounded-md text-sm font-mono tabular-nums focus:border-[#1B4332] focus:outline-none"
-                  />
-                  {custOtpSent && (
-                    <button
-                      type="button"
-                      onClick={handleSendCustomerOtp}
-                      className="px-3.5 h-10 border border-[#1B4332] text-[#1B4332] text-xs font-semibold rounded-md hover:bg-[#ECF3EF] whitespace-nowrap cursor-pointer"
-                    >
-                      Resend OTP
-                    </button>
-                  )}
-                </div>
+                <input
+                  id="cust-location"
+                  name="location"
+                  type="text"
+                  autoComplete="street-address"
+                  value={custLocation}
+                  onChange={(e) => setCustLocation(e.target.value)}
+                  placeholder="e.g., Alwal, Secunderabad, Telangana"
+                  className="w-full h-10 px-3 border border-[#E5E7EB] rounded-md text-sm focus:border-[#1B4332] focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-[#57534E]">
+                  Used for pickup directions and saved on this device so you only sign in once.
+                </p>
               </div>
-
-              {custOtpSent && (
-                <div className="space-y-1.5 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-3.5">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="cust-otp" className="text-xs font-semibold text-[#1C1917]">
-                      Enter 6-digit OTP
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setCustOtp('482910')}
-                      className="text-[11px] font-semibold text-[#D96B27] hover:underline cursor-pointer"
-                    >
-                      Auto-fill demo OTP (482910)
-                    </button>
-                  </div>
-                  <input
-                    id="cust-otp"
-                    type="text"
-                    maxLength={6}
-                    value={custOtp}
-                    onChange={(e) => setCustOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="482910"
-                    className="w-full h-10 px-3 bg-white border border-[#E5E7EB] rounded-md text-sm font-mono tracking-[0.25em] tabular-nums focus:border-[#1B4332] focus:outline-none"
-                  />
-                </div>
-              )}
+              <div>
+                <label htmlFor="cust-phone" className="block text-xs font-semibold text-[#1C1917] mb-1">
+                  Mobile Number <span className="font-normal text-[#78716C]">(optional, no verification required)</span>
+                </label>
+                <input
+                  id="cust-phone"
+                  name="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  maxLength={10}
+                  value={custPhone}
+                  onChange={(e) => setCustPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="10-digit mobile number"
+                  className="w-full h-10 px-3 border border-[#E5E7EB] rounded-md text-sm font-mono tabular-nums focus:border-[#1B4332] focus:outline-none"
+                />
+              </div>
 
               <button
                 type="submit"
                 className="w-full py-2.5 bg-[#D96B27] hover:bg-[#BE581A] text-white text-sm font-semibold rounded-md transition-colors cursor-pointer"
               >
-                {custOtpSent ? 'Verify & Sign In' : 'Send 6-Digit OTP'}
+                Login / Sign In
               </button>
             </form>
           )}
@@ -447,7 +404,9 @@ export function AuthModal() {
                         </label>
                         <input
                           id="biz-owner"
+                          name="ownerName"
                           type="text"
+                          autoComplete="name"
                           value={ownerName}
                           onChange={(e) => setOwnerName(e.target.value)}
                           placeholder="e.g., Suresh Reddy"
@@ -460,7 +419,9 @@ export function AuthModal() {
                         </label>
                         <input
                           id="biz-email"
+                          name="ownerEmail"
                           type="email"
+                          autoComplete="email"
                           value={ownerEmail}
                           onChange={(e) => setOwnerEmail(e.target.value)}
                           placeholder="owner@mybakery.in"
@@ -469,66 +430,20 @@ export function AuthModal() {
                       </div>
                       <div>
                         <label htmlFor="biz-phone" className="block text-xs font-semibold text-[#1C1917] mb-1">
-                          Mobile Number (+91)
+                          Mobile Number <span className="font-normal text-[#78716C]">(optional, no verification required)</span>
                         </label>
-                        <div className="flex gap-2">
-                          <input
-                            id="biz-phone"
-                            type="tel"
-                            maxLength={10}
-                            value={ownerPhone}
-                            onChange={(e) => setOwnerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                            placeholder="9848011223"
-                            className="flex-1 h-10 px-3 border border-[#E5E7EB] rounded-md text-sm font-mono tabular-nums focus:border-[#1B4332] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={handleSendBizOtp}
-                            disabled={bizOtpVerified}
-                            className="px-3 h-10 border border-[#1B4332] text-[#1B4332] disabled:opacity-50 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer"
-                          >
-                            {bizOtpVerified ? 'Verified' : bizOtpSent ? 'Resend OTP' : 'Send OTP'}
-                          </button>
-                        </div>
+                        <input
+                          id="biz-phone"
+                          name="ownerPhone"
+                          type="tel"
+                          autoComplete="tel"
+                          maxLength={10}
+                          value={ownerPhone}
+                          onChange={(e) => setOwnerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                          placeholder="9848011223"
+                          className="w-full h-10 px-3 border border-[#E5E7EB] rounded-md text-sm font-mono tabular-nums focus:border-[#1B4332] focus:outline-none"
+                        />
                       </div>
-                      {bizOtpSent && !bizOtpVerified && (
-                        <div className="flex items-end gap-2 bg-[#FAF9F6] border border-[#E5E7EB] p-3 rounded-md">
-                          <div className="flex-1">
-                            <div className="flex justify-between mb-1">
-                              <label htmlFor="biz-otp" className="text-xs font-semibold">
-                                6-digit OTP
-                              </label>
-                              <button
-                                type="button"
-                                onClick={() => setBizOtp('482910')}
-                                className="text-[11px] font-semibold text-[#D96B27] hover:underline cursor-pointer"
-                              >
-                                Fill 482910
-                              </button>
-                            </div>
-                            <input
-                              id="biz-otp"
-                              type="text"
-                              maxLength={6}
-                              value={bizOtp}
-                              onChange={(e) => setBizOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                              className="w-full h-9 px-3 bg-white border border-[#E5E7EB] rounded text-sm font-mono tracking-[0.2em]"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleVerifyBizOtp}
-                            className="h-9 px-3.5 bg-[#1B4332] text-white text-xs font-semibold rounded cursor-pointer"
-                          >
-                            Verify
-                          </button>
-                        </div>
-                      )}
-                      {bizOtpVerified && (
-                        <p className="text-xs font-medium text-[#1B4332] inline-flex items-center gap-1.5">
-                          <CheckCircle2 className="w-4 h-4" /> Mobile number verified via OTP
-                        </p>
-                      )}
                     </div>
                   )}
 
@@ -655,9 +570,12 @@ export function AuthModal() {
 
                       <div className="border border-dashed border-[#E5E7EB] rounded-lg p-4 bg-[#FAF9F6]">
                         <input
+                          id="biz-fssai-doc"
+                          name="fssaiDocument"
                           ref={docInputRef}
                           type="file"
                           accept="image/*,.pdf"
+                          aria-label="Upload FSSAI License Certificate"
                           onChange={handleDocUpload}
                           className="hidden"
                         />
@@ -798,7 +716,9 @@ export function AuthModal() {
                 </label>
                 <input
                   id="admin-email"
+                  name="adminEmail"
                   type="email"
+                  autoComplete="username"
                   required
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
@@ -812,7 +732,9 @@ export function AuthModal() {
                 </label>
                 <input
                   id="admin-pass"
+                  name="adminPassword"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={adminPass}
                   onChange={(e) => setAdminPass(e.target.value)}

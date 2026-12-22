@@ -4,6 +4,12 @@ import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  getMarketplaceSnapshot,
+  getOrCreateUser,
+  getOrdersForUser,
+} from './src/db/users.ts';
 
 dotenv.config();
 
@@ -86,11 +92,52 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
 
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== ''),
     });
+  });
+
+  app.post('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const displayName = typeof req.user!.name === 'string' ? req.user!.name : '';
+      const user = await getOrCreateUser(uid, email, displayName);
+      res.json({ user });
+    } catch (error: unknown) {
+      console.error('Failed to sync authenticated user:', error);
+      const message = error instanceof Error ? error.message : 'Unable to sync account';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/marketplace', async (_req, res) => {
+    try {
+      const snapshot = await getMarketplaceSnapshot();
+      res.json(snapshot);
+    } catch (error: unknown) {
+      console.error('Failed to fetch marketplace snapshot:', error);
+      const message = error instanceof Error ? error.message : 'Unable to load marketplace data';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/orders', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const rows = await getOrdersForUser(uid);
+      res.json({ orders: rows });
+    } catch (error: unknown) {
+      console.error('Failed to fetch user orders:', error);
+      const message = error instanceof Error ? error.message : 'Unable to load orders';
+      res.status(500).json({ error: message });
+    }
   });
 
   app.post('/api/analyze-food', async (req, res) => {
